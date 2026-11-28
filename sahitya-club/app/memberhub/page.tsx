@@ -617,7 +617,7 @@ export default function MemberHubPage() {
                                 <button
                                   type="button"
                                   onClick={() => sendWhatsAppActivation(member)}
-                                  disabled={whatsapping === member.memberId || member.status !== "ACTIVE" || member.portalStatus === "ACTIVE"}
+                                  disabled={whatsapping === member.memberId || member.status !== "ACTIVE" || member.portalStatus === "ACTIVE" || ["PENDING", "SENT", "DELIVERED", "READ"].includes(String(member.whatsappStatus || ""))}
                                   className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-50 px-2.5 py-2 text-xs text-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
                                 >
                                   <MessageCircle size={14} />
