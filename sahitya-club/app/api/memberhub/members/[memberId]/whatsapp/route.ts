@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase-admin";
-import { buildMemberMessage, buildWhatsAppUrl, isMemberAdminAuthenticated } from "@/lib/member-management";
+import { isMemberAdminAuthenticated } from "@/lib/member-management";
 import { createActivationLink } from "@/lib/member-portal";
+import { sendMemberWhatsApp } from "@/lib/whatsapp-cloud";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -16,33 +17,46 @@ export async function POST(
 
   try {
     const { memberId } = await context.params;
-    const snap = await getAdminDb().collection("registered_members").doc(memberId).get();
+    const memberRef = getAdminDb().collection("registered_members").doc(memberId);
+    const snap = await memberRef.get();
     if (!snap.exists) return NextResponse.json({ message: "Member not found." }, { status: 404 });
 
     const member = snap.data()!;
     if (member.status !== "ACTIVE") {
-      return NextResponse.json({ message: "Restore this membership before sending portal activation." }, { status: 400 });
+      return NextResponse.json({ message: "Restore this membership before sending WhatsApp activation." }, { status: 400 });
     }
     if (!member.phone) {
       return NextResponse.json({ message: "This member has no WhatsApp phone number." }, { status: 400 });
     }
+    if (!member.whatsappOptIn) {
+      return NextResponse.json({ message: "WhatsApp consent has not been recorded for this member." }, { status: 403 });
+    }
     if (!member.email) {
-      return NextResponse.json({ message: "Add the member's active email address before generating a portal activation link." }, { status: 400 });
+      return NextResponse.json({ message: "Add the member's email address before creating a portal activation link." }, { status: 400 });
     }
     if (member.portalStatus === "ACTIVE") {
       return NextResponse.json({ message: "This member has already activated their portal account." }, { status: 409 });
     }
 
     const activation = await createActivationLink(memberId);
-    const text = buildMemberMessage({ memberId, name: String(member.name || "") }, activation.url);
-    const whatsappUrl = buildWhatsAppUrl(String(member.phone), text);
-    if (!whatsappUrl) return NextResponse.json({ message: "Unable to create a WhatsApp link for this phone number." }, { status: 400 });
+    const result = await sendMemberWhatsApp({
+      memberId,
+      name: String(member.name || ""),
+      phone: String(member.phone),
+      activationUrl: activation.url,
+    });
 
-    return NextResponse.json({ success: true, whatsappUrl, whatsappText: text, portalStatus: "PENDING" });
+    return NextResponse.json({
+      success: true,
+      whatsappStatus: result.status,
+      messageId: result.messageId,
+      message: "WhatsApp activation template accepted by Meta. Delivery status will update from the webhook.",
+      portalStatus: "PENDING",
+    });
   } catch (error) {
     return NextResponse.json({
       success: false,
-      message: error instanceof Error ? error.message : "Unable to prepare WhatsApp activation message.",
+      message: error instanceof Error ? error.message : "Unable to send WhatsApp activation.",
     }, { status: 400 });
   }
 }
