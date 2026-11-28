@@ -4,45 +4,80 @@ The private Member Hub lives at:
 
 - `/memberhub`
 
-## Environment variables
+## Existing services
 
-Required for the private browser session:
+MemberHub uses the existing Firebase Admin / Firestore backend and admin session. Do not expose service credentials or API tokens through `NEXT_PUBLIC_*` variables.
 
-- `CONTROL_GATEWAY_KEY` (already used by the protected control gateway), or
-- `MEMBER_ADMIN_GATEWAY_KEY` (preferred dedicated key)
-
-Email sending uses:
+Email sending uses the existing Resend primary + MailerSend fallback configuration:
 
 - `RESEND_API_KEY`
-- `RESEND_FROM_EMAIL` — a verified sender, for example `Willes Literary Club <noreply@wlc.pro.bd>`
+- `RESEND_FROM_EMAIL`
+- `MAILERSEND_API_TOKEN` (optional fallback)
+- `MAILERSEND_FROM_EMAIL` (optional fallback)
 
-Never expose any of these values with `NEXT_PUBLIC_` prefixes.
+## WhatsApp Cloud API
 
-## Workflow
+MemberHub sends WhatsApp notifications through the official Meta WhatsApp Cloud API. It does not automate a personal WhatsApp account or use unofficial QR/session libraries.
+
+Configure these environment variables in Vercel for the production project:
+
+- `WHATSAPP_ACCESS_TOKEN` — Meta system-user/permanent access token with WhatsApp messaging permission.
+- `WHATSAPP_PHONE_NUMBER_ID` — the sender phone-number ID from the WhatsApp API setup.
+- `WHATSAPP_APP_SECRET` — Meta app secret, used to validate webhook signatures.
+- `WHATSAPP_WEBHOOK_VERIFY_TOKEN` — a private random string entered both here and in Meta webhook configuration.
+- `WHATSAPP_TEMPLATE_NAME` — approved template name; defaults to `wlc_member_portal_activation`.
+- `WHATSAPP_TEMPLATE_LANGUAGE` — approved template language code; defaults to `en`.
+- `WHATSAPP_API_VERSION` — Graph API version; defaults to `v27.0`.
+
+Never add these secrets to source control or use a `NEXT_PUBLIC_` prefix.
+
+### Required Meta template
+
+Create and get approval for a Utility template named `wlc_member_portal_activation` (or set `WHATSAPP_TEMPLATE_NAME` to the approved name). The body must contain exactly three text parameters in this order:
+
+1. Member name
+2. Official WLC Member ID
+3. Secure Member Portal activation URL
+
+Suggested body:
+
+```text
+Hello {{1}}, your Willes Literary Club membership is confirmed.
+Your official Member ID: {{2}}
+Activate your WLC Member Portal within 48 hours using this secure link: {{3}}
+— Willes Literary Club
+```
+
+The template must be approved by Meta before it can be used for outbound template messages.
+
+### Webhook setup
+
+Set the Meta WhatsApp webhook callback URL to:
+
+`https://wlc.pro.bd/api/webhooks/whatsapp`
+
+Set the Verify Token to the exact value of `WHATSAPP_WEBHOOK_VERIFY_TOKEN`, then subscribe to the `messages` webhook field. The endpoint verifies Meta's `X-Hub-Signature-256` using `WHATSAPP_APP_SECRET` and updates Firestore delivery states (Sent, Delivered, Read, Failed).
+
+### Member consent and workflow
+
+1. Registration remains offline; an admin adds the member in `/memberhub`.
+2. Firestore creates the official Member ID in the private `registered_members` collection.
+3. Admin records the member's explicit WhatsApp opt-in in the form. Do not enable this unless the member has agreed to receive WLC WhatsApp messages.
+4. Choosing WhatsApp confirmation creates a secure 48-hour portal activation link and sends the approved template through Meta.
+5. Manual resend is available from the member row when consent exists and the portal is not already active.
+6. Meta webhook events update the member's WhatsApp status and the `whatsapp_message_logs` collection.
+
+The API stores `whatsappOptIn`, `whatsappOptInAt`, `whatsappOptInSource`, `whatsappStatus`, `whatsappMessageId`, `whatsappSentAt`, `whatsappDeliveredAt`, `whatsappReadAt`, `whatsappUpdatedAt`, and `whatsappLastError`.
+
+## Existing member registry
 
 1. Registration stays offline.
 2. Panel/admin enters the member into `/memberhub`.
-3. Firestore transaction generates a yearly Member ID such as `WLC-2026-0001`.
+3. Firestore transaction generates a WLC Member ID.
 4. The record is stored privately in `registered_members`, separate from the public CMS `members` collection.
-5. The confirmation email can be sent immediately through Resend.
-6. A WhatsApp message is generated with a pre-filled `wa.me` link and copyable text.
-7. Event-specific passwords can be added later without changing the permanent Member ID.
-
-## Data fields
-
-- name
-- phone
-- email
-- batch
-- notes
-- memberId
-- status
-- emailStatus
-- emailSentAt
-- emailMessageId
-- createdAt / updatedAt
-- createdBy
+5. The confirmation email can be sent through the configured email providers.
+6. WhatsApp delivery uses the official Cloud API and approved template, not a prefilled `wa.me` message.
 
 ## 500+ members / future batching
 
-The current hub supports creating and emailing members individually. For a large registration batch, add a queue-based sender rather than firing hundreds of email requests inside one Vercel request. This keeps retries and failures isolated.
+The current hub supports individual registration and sends. For large campaigns, add a queue-based sender with rate limiting and per-recipient retries rather than firing hundreds of API requests inside one Vercel request.
