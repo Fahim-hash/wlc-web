@@ -94,6 +94,7 @@ export async function POST(request: Request) {
       }
     } else if ((notification === "email" || notification === "both") && !member.email) {
       email = { status: "failed", message: "An email address is required to create a secure portal activation link." };
+      if (notification === "both") whatsapp = { status: "failed", message: "An email address is required to create the secure portal activation link." };
     } else if (notification === "whatsapp" && !member.email) {
       whatsapp = { status: "failed", message: "An email address is required to create the secure portal activation link." };
     }
