@@ -185,6 +185,42 @@ export default function MemberHubPage() {
     }
   }
 
+  async function setWhatsAppConsent(member: Member, consent: boolean) {
+    const prompt = consent
+      ? "Confirm that " + member.name + " has explicitly agreed to receive WLC messages on WhatsApp."
+      : "Revoke WhatsApp messaging consent for " + member.name + "?";
+    if (!window.confirm(prompt)) return;
+    setWhatsapping(member.memberId);
+    setNotice("");
+    try {
+      const response = await fetch(
+        `/api/memberhub/members/${encodeURIComponent(member.memberId)}/whatsapp/consent`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ consent }),
+        }
+      );
+      const data = await response.json();
+      if (!response.ok) {
+        setNotice(data.message || "Unable to update WhatsApp consent.");
+        return;
+      }
+      setMembers((current) =>
+        current.map((item) =>
+          item.memberId === member.memberId
+            ? { ...item, whatsappOptIn: consent, whatsappStatus: consent ? (item.whatsappStatus || "NOT_SENT") : "NOT_SENT" }
+            : item
+        )
+      );
+      setNotice(consent ? "WhatsApp consent recorded for " + member.memberId + "." : "WhatsApp consent revoked for " + member.memberId + ".");
+    } catch {
+      setNotice("Unable to update WhatsApp consent. Please try again.");
+    } finally {
+      setWhatsapping(null);
+    }
+  }
+
   async function sendWhatsAppActivation(member: Member) {
     setWhatsapping(member.memberId);
     setNotice("");
@@ -565,16 +601,38 @@ export default function MemberHubPage() {
                               <UserRoundX size={14} />
                               {member.status === "ACTIVE" ? "Remove" : "Restore"}
                             </button>
-                            {member.phone && member.whatsappOptIn && (
+                            {member.phone && !member.whatsappOptIn && (
                               <button
                                 type="button"
-                                onClick={() => sendWhatsAppActivation(member)}
-                                disabled={whatsapping === member.memberId || member.status !== "ACTIVE" || member.portalStatus === "ACTIVE"}
-                                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-50 px-2.5 py-2 text-xs text-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
+                                onClick={() => setWhatsAppConsent(member, true)}
+                                disabled={whatsapping === member.memberId || member.status !== "ACTIVE"}
+                                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-50 px-2.5 py-2 text-xs text-amber-800 disabled:opacity-50"
                               >
                                 <MessageCircle size={14} />
-                                {whatsapping === member.memberId ? "Sending…" : member.portalStatus === "ACTIVE" ? "Portal Active" : member.whatsappStatus === "DELIVERED" ? "WhatsApp Delivered" : member.whatsappStatus === "READ" ? "WhatsApp Read" : member.whatsappStatus === "SENT" ? "WhatsApp Sent" : member.whatsappStatus === "FAILED" ? "Retry WhatsApp" : "Send WhatsApp"}
+                                {whatsapping === member.memberId ? "Updating…" : "Record Opt-in"}
                               </button>
+                            )}
+                            {member.phone && member.whatsappOptIn && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => sendWhatsAppActivation(member)}
+                                  disabled={whatsapping === member.memberId || member.status !== "ACTIVE" || member.portalStatus === "ACTIVE"}
+                                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-50 px-2.5 py-2 text-xs text-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
+                                >
+                                  <MessageCircle size={14} />
+                                  {whatsapping === member.memberId ? "Sending…" : member.portalStatus === "ACTIVE" ? "Portal Active" : member.whatsappStatus === "DELIVERED" ? "WhatsApp Delivered" : member.whatsappStatus === "READ" ? "WhatsApp Read" : member.whatsappStatus === "SENT" ? "WhatsApp Sent" : member.whatsappStatus === "FAILED" ? "Retry WhatsApp" : "Send WhatsApp"}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setWhatsAppConsent(member, false)}
+                                  disabled={whatsapping === member.memberId}
+                                  className="rounded-xl bg-stone-100 px-2 py-2 text-xs text-stone-600 disabled:opacity-50"
+                                  title="Revoke WhatsApp consent"
+                                >
+                                  Revoke
+                                </button>
+                              </>
                             )}
                           </div>
                         </td>
