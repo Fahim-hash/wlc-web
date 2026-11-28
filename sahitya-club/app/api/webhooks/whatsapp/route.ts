@@ -45,13 +45,14 @@ export async function POST(request: Request) {
       const errorText = errors.map((error: any) => String(error?.title || error?.message || error?.code || "Delivery failed")).join("; ").slice(0, 1000) || null;
 
       if (!matches.empty) {
-        await matches.docs[0].ref.set({
+        const memberUpdate: Record<string, unknown> = {
           whatsappStatus: status,
           whatsappUpdatedAt: now,
-          whatsappDeliveredAt: status === "DELIVERED" ? now : undefined,
-          whatsappReadAt: status === "READ" ? now : undefined,
           whatsappLastError: status === "FAILED" ? errorText : null,
-        }, { merge: true });
+        };
+        if (status === "DELIVERED") memberUpdate.whatsappDeliveredAt = now;
+        if (status === "READ") memberUpdate.whatsappReadAt = now;
+        await matches.docs[0].ref.set(memberUpdate, { merge: true });
       }
 
       await db.collection("whatsapp_message_logs").doc(messageId).set({
