@@ -32,6 +32,8 @@ type Member = {
   createdAt: number;
   whatsappUrl: string | null;
   whatsappText?: string | null;
+  whatsappStatus?: "PENDING" | "SENT" | "DELIVERED" | "READ" | "FAILED" | "NOT_SENT";
+  whatsappOptIn?: boolean;
 };
 
 const emptyForm = {
@@ -41,6 +43,7 @@ const emptyForm = {
   batch: "",
   notes: "",
   notification: "none" as "none" | "email" | "whatsapp" | "both",
+  whatsappOptIn: false,
 };
 
 export default function MemberHubPage() {
@@ -129,19 +132,11 @@ export default function MemberHubPage() {
       setMembers((current) => [data.member, ...current]);
       setForm(emptyForm);
 
-      if (data.email?.status === "sent") {
-        setNotice(data.member.whatsappUrl ? `Member ${data.member.memberId} added. Activation email sent and WhatsApp message prepared with the 48-hour link.` : `Member ${data.member.memberId} added and portal activation email sent.`);
-      } else if (data.email?.status === "failed") {
-        setNotice(
-          `Member ${data.member.memberId} added, but email failed: ${data.email.message}`
-        );
-      } else if (data.member.activationError) {
-        setNotice(`Member ${data.member.memberId} added, but the portal activation link could not be created: ${data.member.activationError}`);
-      } else if (data.member.whatsappUrl && data.member.portalStatus === "PENDING") {
-        setNotice(`Member ${data.member.memberId} added. WhatsApp message prepared with the 48-hour portal activation link.`);
-      } else {
-        setNotice(`Member ${data.member.memberId} added successfully.`);
-      }
+      const outcomes = [
+        data.email?.status === "sent" ? "email sent" : data.email?.status === "failed" ? "email failed: " + data.email.message : null,
+        data.whatsapp?.status === "sent" ? "WhatsApp accepted by Meta" : data.whatsapp?.status === "failed" ? "WhatsApp failed: " + data.whatsapp.message : null,
+      ].filter(Boolean);
+      setNotice(`Member ${data.member.memberId} added successfully.` + (outcomes.length ? " " + outcomes.join(" · ") : ""));
     } finally {
       setSubmitting(false);
     }
@@ -191,7 +186,6 @@ export default function MemberHubPage() {
   }
 
   async function sendWhatsAppActivation(member: Member) {
-    const popup = window.open("about:blank", "_blank");
     setWhatsapping(member.memberId);
     setNotice("");
     try {
@@ -201,21 +195,19 @@ export default function MemberHubPage() {
       );
       const data = await response.json();
       if (!response.ok) {
-        popup?.close();
-        setNotice(data.message || "Unable to prepare WhatsApp activation message.");
+        setNotice(data.message || "Unable to send WhatsApp activation.");
         return;
       }
-      if (popup) popup.location.href = data.whatsappUrl;
-      else window.location.href = data.whatsappUrl;
       setMembers((current) =>
         current.map((item) =>
-          item.memberId === member.memberId ? { ...item, portalStatus: "PENDING" } : item
+          item.memberId === member.memberId
+            ? { ...item, portalStatus: "PENDING", whatsappStatus: data.whatsappStatus || "SENT" }
+            : item
         )
       );
-      setNotice(`Portal activation message prepared for ${member.memberId}. The link expires in 48 hours.`);
+      setNotice(`WhatsApp activation accepted by Meta for ${member.memberId}. Delivery status will update automatically.`);
     } catch {
-      popup?.close();
-      setNotice("Unable to prepare WhatsApp activation message. Please try again.");
+      setNotice("Unable to send WhatsApp activation. Please try again.");
     } finally {
       setWhatsapping(null);
     }
@@ -351,6 +343,18 @@ export default function MemberHubPage() {
                   placeholder="member@email.com"
                 />
               </div>
+              <label className="flex items-start gap-3 rounded-2xl border border-gray-200 bg-stone-50 p-3 text-sm text-stone-700">
+                <input
+                  type="checkbox"
+                  checked={form.whatsappOptIn}
+                  onChange={(event) => setForm((current) => ({ ...current, whatsappOptIn: event.target.checked }))}
+                  className="mt-0.5 h-4 w-4 accent-emerald-700"
+                />
+                <span>
+                  <strong className="block font-medium">Member has opted in to WhatsApp messages</strong>
+                  <span className="mt-1 block text-xs leading-5 text-gray-500">Only check this after the member has explicitly agreed to receive WLC messages on WhatsApp.</span>
+                </span>
+              </label>
               <label className="block">
                 <span className="text-sm text-stone-700">Class / Year</span>
                 <select
@@ -418,7 +422,7 @@ export default function MemberHubPage() {
                   ))}
                 </div>
                 <p className="mt-2 text-xs leading-5 text-gray-500">
-                  WhatsApp mode prepares a pre-filled message. It does not send automatically through a personal WhatsApp account.
+                  WhatsApp sends use the official Meta Cloud API and an approved WLC template. Member consent is required.
                 </p>
               </div>
 
@@ -561,7 +565,7 @@ export default function MemberHubPage() {
                               <UserRoundX size={14} />
                               {member.status === "ACTIVE" ? "Remove" : "Restore"}
                             </button>
-                            {member.phone && (
+                            {member.phone && member.whatsappOptIn && (
                               <button
                                 type="button"
                                 onClick={() => sendWhatsAppActivation(member)}
@@ -569,7 +573,7 @@ export default function MemberHubPage() {
                                 className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-50 px-2.5 py-2 text-xs text-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
                               >
                                 <MessageCircle size={14} />
-                                {whatsapping === member.memberId ? "Preparing…" : member.portalStatus === "ACTIVE" ? "Portal Active" : "WhatsApp Activation"}
+                                {whatsapping === member.memberId ? "Sending…" : member.portalStatus === "ACTIVE" ? "Portal Active" : member.whatsappStatus === "DELIVERED" ? "WhatsApp Delivered" : member.whatsappStatus === "READ" ? "WhatsApp Read" : member.whatsappStatus === "SENT" ? "WhatsApp Sent" : member.whatsappStatus === "FAILED" ? "Retry WhatsApp" : "Send WhatsApp"}
                               </button>
                             )}
                           </div>
