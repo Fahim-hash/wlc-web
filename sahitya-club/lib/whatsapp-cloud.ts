@@ -22,17 +22,22 @@ export async function sendMemberWhatsApp(input: WhatsAppMessageInput) {
   const apiVersion = process.env.WHATSAPP_API_VERSION?.trim() || "v27.0";
   const templateName = process.env.WHATSAPP_TEMPLATE_NAME?.trim() || "wlc_member_portal_activation";
   const languageCode = process.env.WHATSAPP_TEMPLATE_LANGUAGE?.trim() || "en";
-
-  if (!accessToken || !phoneNumberId) {
-    throw new Error("WhatsApp Cloud API is not configured. Add WHATSAPP_ACCESS_TOKEN and WHATSAPP_PHONE_NUMBER_ID in Vercel.");
-  }
-
-  const to = normalizeWhatsAppPhone(input.phone);
-  if (!/^\d{10,15}$/.test(to)) throw new Error("The member's WhatsApp number is invalid.");
-
   const db = getAdminDb();
   const memberRef = db.collection("registered_members").doc(input.memberId);
   const now = Date.now();
+
+  if (!accessToken || !phoneNumberId) {
+    const reason = "WhatsApp Cloud API is not configured. Add WHATSAPP_ACCESS_TOKEN and WHATSAPP_PHONE_NUMBER_ID in Vercel.";
+    await memberRef.set({ whatsappStatus: "FAILED", whatsappLastError: reason, whatsappUpdatedAt: now }, { merge: true });
+    throw new Error(reason);
+  }
+
+  const to = normalizeWhatsAppPhone(input.phone);
+  if (!/^\d{10,15}$/.test(to)) {
+    const reason = "The member's WhatsApp number is invalid.";
+    await memberRef.set({ whatsappStatus: "FAILED", whatsappLastError: reason, whatsappUpdatedAt: now }, { merge: true });
+    throw new Error(reason);
+  }
   await memberRef.set({
     whatsappStatus: "PENDING",
     whatsappLastError: null,
