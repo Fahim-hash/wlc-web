@@ -39,35 +39,46 @@ export async function sendMemberWhatsApp(input: WhatsAppMessageInput) {
     whatsappUpdatedAt: now,
   }, { merge: true });
 
-  const response = await fetch(
-    `https://graph.facebook.com/${apiVersion}/${phoneNumberId}/messages`,
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        messaging_product: "whatsapp",
-        recipient_type: "individual",
-        to,
-        type: "template",
-        template: {
-          name: templateName,
-          language: { code: languageCode },
-          components: [{
-            type: "body",
-            parameters: [
-              { type: "text", text: input.name },
-              { type: "text", text: input.memberId },
-              { type: "text", text: input.activationUrl },
-            ],
-          }],
+  let response: Response;
+  try {
+    response = await fetch(
+      `https://graph.facebook.com/${apiVersion}/${phoneNumberId}/messages`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          "Content-Type": "application/json",
         },
-      }),
-      cache: "no-store",
-    }
-  );
+        body: JSON.stringify({
+          messaging_product: "whatsapp",
+          recipient_type: "individual",
+          to,
+          type: "template",
+          template: {
+            name: templateName,
+            language: { code: languageCode },
+            components: [{
+              type: "body",
+              parameters: [
+                { type: "text", text: input.name },
+                { type: "text", text: input.memberId },
+                { type: "text", text: input.activationUrl },
+              ],
+            }],
+          },
+        }),
+        cache: "no-store",
+      }
+    );
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : "Network request failed.";
+    await memberRef.set({
+      whatsappStatus: "FAILED",
+      whatsappLastError: reason.slice(0, 1000),
+      whatsappUpdatedAt: Date.now(),
+    }, { merge: true });
+    throw new Error("WhatsApp API request failed: " + reason);
+  }
 
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
