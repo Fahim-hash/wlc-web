@@ -1,0 +1,123 @@
+import crypto from "node:crypto";
+import { getAdminDb } from "@/lib/firebase-admin";
+
+type WhatsAppMessageInput = {
+  memberId: string;
+  name: string;
+  phone: string;
+  activationUrl: string;
+};
+
+function normalizeWhatsAppPhone(phone: string) {
+  const digits = phone.replace(/\D/g, "");
+  if (digits.startsWith("880")) return digits;
+  if (digits.startsWith("0")) return "880" + digits.slice(1);
+  if (digits.startsWith("1")) return "880" + digits;
+  return digits;
+}
+
+export async function sendMemberWhatsApp(input: WhatsAppMessageInput) {
+  const accessToken = process.env.WHATSAPP_ACCESS_TOKEN?.trim();
+  const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID?.trim();
+  const apiVersion = process.env.WHATSAPP_API_VERSION?.trim() || "v27.0";
+  const templateName = process.env.WHATSAPP_TEMPLATE_NAME?.trim() || "wlc_member_portal_activation";
+  const languageCode = process.env.WHATSAPP_TEMPLATE_LANGUAGE?.trim() || "en";
+
+  if (!accessToken || !phoneNumberId) {
+    throw new Error("WhatsApp Cloud API is not configured. Add WHATSAPP_ACCESS_TOKEN and WHATSAPP_PHONE_NUMBER_ID in Vercel.");
+  }
+
+  const to = normalizeWhatsAppPhone(input.phone);
+  if (!/^\d{10,15}$/.test(to)) throw new Error("The member's WhatsApp number is invalid.");
+
+  const db = getAdminDb();
+  const memberRef = db.collection("registered_members").doc(input.memberId);
+  const now = Date.now();
+  await memberRef.set({
+    whatsappStatus: "PENDING",
+    whatsappLastError: null,
+    whatsappUpdatedAt: now,
+  }, { merge: true });
+
+  const response = await fetch(
+    `https://graph.facebook.com/${apiVersion}/${phoneNumberId}/messages`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        messaging_product: "whatsapp",
+        recipient_type: "individual",
+        to,
+        type: "template",
+        template: {
+          name: templateName,
+          language: { code: languageCode },
+          components: [{
+            type: "body",
+            parameters: [
+              { type: "text", text: input.name },
+              { type: "text", text: input.memberId },
+              { type: "text", text: input.activationUrl },
+            ],
+          }],
+        },
+      }),
+      cache: "no-store",
+    }
+  );
+
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const reason = typeof body?.error?.message === "string"
+      ? body.error.message
+      : `Meta WhatsApp API returned HTTP ${response.status}.`;
+    await memberRef.set({
+      whatsappStatus: "FAILED",
+      whatsappLastError: reason.slice(0, 1000),
+      whatsappUpdatedAt: Date.now(),
+    }, { merge: true });
+    throw new Error(reason);
+  }
+
+  const messageId = typeof body?.messages?.[0]?.id === "string" ? body.messages[0].id : null;
+  if (!messageId) {
+    await memberRef.set({
+      whatsappStatus: "FAILED",
+      whatsappLastError: "Meta accepted the request without returning a message ID.",
+      whatsappUpdatedAt: Date.now(),
+    }, { merge: true });
+    throw new Error("WhatsApp API did not return a message ID.");
+  }
+
+  const sentAt = Date.now();
+  await memberRef.set({
+    whatsappStatus: "SENT",
+    whatsappMessageId: messageId,
+    whatsappSentAt: sentAt,
+    whatsappUpdatedAt: sentAt,
+    whatsappLastError: null,
+  }, { merge: true });
+  await db.collection("whatsapp_message_logs").doc(messageId).set({
+    memberId: input.memberId,
+    to,
+    messageId,
+    status: "SENT",
+    createdAt: sentAt,
+    updatedAt: sentAt,
+    provider: "meta-cloud-api",
+  });
+
+  return { messageId, status: "SENT" as const };
+}
+
+export function verifyWhatsAppWebhookSignature(rawBody: string, signature: string | null) {
+  const appSecret = process.env.WHATSAPP_APP_SECRET?.trim();
+  if (!appSecret || !signature?.startsWith("sha256=")) return false;
+  const expected = "sha256=" + crypto.createHmac("sha256", appSecret).update(rawBody).digest("hex");
+  const actualBuffer = Buffer.from(signature);
+  const expectedBuffer = Buffer.from(expected);
+  return actualBuffer.length === expectedBuffer.length && crypto.timingSafeEqual(actualBuffer, expectedBuffer);
+}
