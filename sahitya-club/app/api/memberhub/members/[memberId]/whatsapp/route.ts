@@ -37,6 +37,9 @@ export async function POST(
     if (member.portalStatus === "ACTIVE") {
       return NextResponse.json({ message: "This member has already activated their portal account." }, { status: 409 });
     }
+    if (["PENDING", "SENT", "DELIVERED", "READ"].includes(String(member.whatsappStatus || ""))) {
+      return NextResponse.json({ message: "A WhatsApp message is already in progress or has been accepted. Refresh the member record before retrying." }, { status: 409 });
+    }
 
     const activation = await createActivationLink(memberId);
     const result = await sendMemberWhatsApp({
