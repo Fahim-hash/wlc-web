@@ -17,7 +17,7 @@ Email sending uses the existing Resend primary + MailerSend fallback configurati
 
 ## WhatsApp Cloud API
 
-MemberHub sends WhatsApp notifications through the official Meta WhatsApp Cloud API. It does not automate a personal WhatsApp account or use unofficial QR/session libraries.
+MemberHub sends WhatsApp notifications through the official Meta WhatsApp Cloud API. It does not automate a personal WhatsApp account or use unofficial QR/session libraries. The API has no third-party provider subscription in this implementation, but Meta may charge per delivered template message according to recipient country and message category; this is not a guaranteed zero-cost service. Check Meta's current pricing before enabling production sends.
 
 Configure these environment variables in Vercel for the production project:
 
