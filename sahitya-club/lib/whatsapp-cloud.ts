@@ -16,11 +16,27 @@ function normalizeWhatsAppPhone(phone: string) {
   return digits;
 }
 
+function getActivationToken(activationUrl: string) {
+  let parsed: URL;
+  try {
+    parsed = new URL(activationUrl);
+  } catch {
+    throw new Error("The generated member activation URL is invalid.");
+  }
+  const allowedHost = new URL(process.env.NEXT_PUBLIC_SITE_URL || "https://wlc.pro.bd").host;
+  if (parsed.host !== allowedHost || !parsed.pathname.endsWith("/member-portal/activate")) {
+    throw new Error("The generated activation URL does not match the WLC Member Portal.");
+  }
+  const token = parsed.searchParams.get("token")?.trim();
+  if (!token) throw new Error("The generated member activation URL has no token.");
+  return token;
+}
+
 export async function sendMemberWhatsApp(input: WhatsAppMessageInput) {
   const accessToken = process.env.WHATSAPP_ACCESS_TOKEN?.trim();
   const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID?.trim();
   const apiVersion = process.env.WHATSAPP_API_VERSION?.trim() || "v27.0";
-  const templateName = process.env.WHATSAPP_TEMPLATE_NAME?.trim() || "wlc_member_portal_activation";
+  const templateName = process.env.WHATSAPP_TEMPLATE_NAME?.trim() || "wlc_member_account_activation";
   const languageCode = process.env.WHATSAPP_TEMPLATE_LANGUAGE?.trim() || "en";
   const db = getAdminDb();
   const memberRef = db.collection("registered_members").doc(input.memberId);
@@ -38,6 +54,16 @@ export async function sendMemberWhatsApp(input: WhatsAppMessageInput) {
     await memberRef.set({ whatsappStatus: "FAILED", whatsappLastError: reason, whatsappUpdatedAt: now }, { merge: true });
     throw new Error(reason);
   }
+
+  let activationToken: string;
+  try {
+    activationToken = getActivationToken(input.activationUrl);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : "Activation token is invalid.";
+    await memberRef.set({ whatsappStatus: "FAILED", whatsappLastError: reason, whatsappUpdatedAt: now }, { merge: true });
+    throw error;
+  }
+
   await memberRef.set({
     whatsappStatus: "PENDING",
     whatsappLastError: null,
@@ -62,14 +88,21 @@ export async function sendMemberWhatsApp(input: WhatsAppMessageInput) {
           template: {
             name: templateName,
             language: { code: languageCode },
-            components: [{
-              type: "body",
-              parameters: [
-                { type: "text", text: input.name },
-                { type: "text", text: input.memberId },
-                { type: "text", text: input.activationUrl },
-              ],
-            }],
+            components: [
+              {
+                type: "body",
+                parameters: [
+                  { type: "text", text: input.name },
+                  { type: "text", text: input.memberId },
+                ],
+              },
+              {
+                type: "button",
+                sub_type: "url",
+                index: "0",
+                parameters: [{ type: "text", text: activationToken }],
+              },
+            ],
           },
         }),
         cache: "no-store",
