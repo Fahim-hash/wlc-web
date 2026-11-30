@@ -4,6 +4,7 @@ import { getAdminDb } from "@/lib/firebase-admin";
 type WhatsAppMessageInput = {
   memberId: string;
   name: string;
+  email: string;
   phone: string;
   activationUrl: string;
 };
@@ -36,8 +37,8 @@ export async function sendMemberWhatsApp(input: WhatsAppMessageInput) {
   const accessToken = process.env.WHATSAPP_ACCESS_TOKEN?.trim();
   const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID?.trim();
   const apiVersion = process.env.WHATSAPP_API_VERSION?.trim() || "v27.0";
-  const templateName = process.env.WHATSAPP_TEMPLATE_NAME?.trim() || "wlc_member_account_activation";
-  const languageCode = process.env.WHATSAPP_TEMPLATE_LANGUAGE?.trim() || "en";
+  const templateName = process.env.WHATSAPP_TEMPLATE_NAME?.trim() || "account_creation_confirmation_3";
+  const languageCode = process.env.WHATSAPP_TEMPLATE_LANGUAGE?.trim() || "en_US";
   const db = getAdminDb();
   const memberRef = db.collection("registered_members").doc(input.memberId);
   const now = Date.now();
@@ -93,7 +94,7 @@ export async function sendMemberWhatsApp(input: WhatsAppMessageInput) {
                 type: "body",
                 parameters: [
                   { type: "text", text: input.name },
-                  { type: "text", text: input.memberId },
+                  { type: "text", text: input.email },
                 ],
               },
               {
