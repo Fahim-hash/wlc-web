@@ -45,6 +45,7 @@ export async function POST(
     const result = await sendMemberWhatsApp({
       memberId,
       name: String(member.name || ""),
+      email: String(member.email || ""),
       phone: String(member.phone),
       activationUrl: activation.url,
     });
