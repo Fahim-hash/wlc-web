@@ -17,7 +17,7 @@ Email sending uses the existing Resend primary + MailerSend fallback configurati
 
 ## WhatsApp Cloud API
 
-MemberHub sends WhatsApp notifications through the official Meta WhatsApp Cloud API. It does not automate a personal WhatsApp account or use unofficial QR/session libraries. The API has no third-party provider subscription in this implementation, but Meta may charge per delivered template message according to recipient country and message category; this is not a guaranteed zero-cost service. Check Meta's current pricing before enabling production sends.
+MemberHub sends WhatsApp notifications through the official Meta WhatsApp Cloud API. It does not automate a personal WhatsApp account or use unofficial QR/session libraries. Meta may charge for delivered template messages according to recipient country and message category; check Meta's current pricing before enabling production sends.
 
 Configure these environment variables in Vercel for the production project:
 
@@ -25,7 +25,7 @@ Configure these environment variables in Vercel for the production project:
 - `WHATSAPP_PHONE_NUMBER_ID` — the sender phone-number ID from the WhatsApp API setup.
 - `WHATSAPP_APP_SECRET` — Meta app secret, used to validate webhook signatures.
 - `WHATSAPP_WEBHOOK_VERIFY_TOKEN` — a private random string entered both here and in Meta webhook configuration.
-- `WHATSAPP_TEMPLATE_NAME` — approved template name; defaults to `wlc_member_portal_activation`.
+- `WHATSAPP_TEMPLATE_NAME` — approved template name; defaults to `wlc_member_account_activation`.
 - `WHATSAPP_TEMPLATE_LANGUAGE` — approved template language code; defaults to `en`.
 - `WHATSAPP_API_VERSION` — Graph API version; defaults to `v27.0`.
 
@@ -33,22 +33,21 @@ Never add these secrets to source control or use a `NEXT_PUBLIC_` prefix.
 
 ### Required Meta template
 
-Create and get approval for a Utility template named `wlc_member_portal_activation` (or set `WHATSAPP_TEMPLATE_NAME` to the approved name). The body must contain exactly three text parameters in this order:
+Create and get approval for the Utility template named `wlc_member_account_activation`. Its body must contain exactly two text parameters in this order:
 
-1. Member name
-2. Official WLC Member ID
-3. Secure Member Portal activation URL
+1. Member name (`{{1}}`)
+2. Official WLC Member ID (`{{2}}`)
 
-Suggested body:
+Configure one Call to Action / Visit Website button:
 
-```text
-Hello {{1}}, your Willes Literary Club membership is confirmed.
-Your official Member ID: {{2}}
-Activate your WLC Member Portal within 48 hours using this secure link: {{3}}
-— Willes Literary Club
-```
+- Button text: `Activate Account`
+- URL type: Dynamic
+- Website URL: `https://wlc.pro.bd/activate/{{1}}`
+- Sample URL: `https://wlc.pro.bd/activate/WLC-ACT-2026-001`
 
-The template must be approved by Meta before it can be used for outbound template messages.
+The URL button's dynamic parameter is sent separately from the body parameters. The API extracts the secure token from the existing Member Portal activation URL and sends it as button URL parameter index `0`. The `/activate/[token]` route forwards to the existing `/member-portal/activate?token=...` page, preserving the existing 48-hour, one-time activation-token validation.
+
+The template must be approved by Meta before it can be used for outbound template messages. If the template's final language selection in WhatsApp Manager is not English (US), set `WHATSAPP_TEMPLATE_LANGUAGE` to its exact Meta language code.
 
 ### Webhook setup
 
