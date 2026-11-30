@@ -80,7 +80,7 @@ export async function POST(request: Request) {
             whatsapp = { status: "failed", message: "A WhatsApp phone number is required." };
           } else {
             try {
-              const result = await sendMemberWhatsApp({ memberId: member.memberId, name: member.name, phone: member.phone, activationUrl: activation.url });
+              const result = await sendMemberWhatsApp({ memberId: member.memberId, name: member.name, email: member.email, phone: member.phone, activationUrl: activation.url });
               whatsapp = { status: "sent", messageId: result.messageId };
             } catch (error) {
               whatsapp = { status: "failed", message: error instanceof Error ? error.message : "WhatsApp delivery failed." };
